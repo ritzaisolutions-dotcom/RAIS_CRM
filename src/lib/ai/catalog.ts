@@ -60,8 +60,32 @@ export function isChatModel(provider: AiProviderId, id: string): boolean {
     case "anthropic":
       return id.startsWith("claude-");
     case "mistral":
-      return true;
+      // Nur Mistrals eigene Chat-Familien; keine Sprach- (voxtral), Vervollständigungs- (fim),
+      // CLI-Modelle oder mitgehostete Fremdmodelle (GLM, DeepSeek …).
+      return /^(mistral-(small|medium|large)|magistral|ministral|codestral|pixtral)/i.test(id) && !/(fim|vibe|cli)/i.test(id);
   }
+}
+
+/** Reihenfolge der Mistral-Familien im Dropdown: stärkste zuerst. */
+const MISTRAL_ORDER = ["mistral-large", "mistral-medium", "magistral-medium", "mistral-small", "magistral-small", "pixtral", "codestral", "ministral"];
+
+/** Familie ohne Versions-/Datums-Endung: „ministral-8b-2512“ → „ministral-8b“, „mistral-medium-3-5“ → „mistral-medium“. */
+function mistralFamily(id: string): string {
+  return id.replace(/-(latest|\d+(?:[.-]\d+)*)$/, "");
+}
+
+/**
+ * Mistral: je Familie nur das „-latest“-Modell zeigen, wenn es eines gibt
+ * (statt jeder Version einzeln), sortiert nach `MISTRAL_ORDER`.
+ */
+export function refineMistral(ids: string[]): string[] {
+  const latest = new Set(ids.filter((id) => id.endsWith("-latest")).map(mistralFamily));
+  const kept = ids.filter((id) => id.endsWith("-latest") || !latest.has(mistralFamily(id)));
+  const rank = (id: string) => {
+    const i = MISTRAL_ORDER.findIndex((f) => id.startsWith(f));
+    return i === -1 ? MISTRAL_ORDER.length : i;
+  };
+  return [...new Set(kept)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "de", { numeric: true }));
 }
 
 /** Datums-Snapshots („gpt-4o-2024-08-06“) ausblenden, wenn es die Kurzform gibt. */
