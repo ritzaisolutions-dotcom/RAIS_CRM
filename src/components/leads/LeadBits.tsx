@@ -85,7 +85,8 @@ export function StatusMenu({
 }: {
   companyId: string;
   status: PipelineStatus | null;
-  size?: "sm" | "md";
+  /** field: volle Breite wie ein Auswahlfeld (Überblick im Lead). */
+  size?: "sm" | "md" | "field";
   onChanged?: (next: PipelineStatus) => void;
 }) {
   const router = useRouter();
@@ -120,6 +121,7 @@ export function StatusMenu({
       <DropdownMenuTrigger
         className={cn(
           "group inline-flex items-center rounded outline-none focus-visible:ring-2 focus-visible:ring-accent/40",
+          size === "field" && "w-full",
           pending && "opacity-60",
         )}
         title={error ?? "Status ändern"}
@@ -128,10 +130,16 @@ export function StatusMenu({
         <Badge
           tone={statusTone(current)}
           dot
-          className={cn(size === "md" && "h-6 px-2 text-xs", error && "ring-1 ring-[var(--tone-red-fg)]")}
+          className={cn(
+            size === "md" && "h-6 px-2 text-xs",
+            size === "field" && "h-8 w-full justify-between rounded-md px-2.5 text-[13px]",
+            error && "ring-1 ring-[var(--tone-red-fg)]",
+          )}
         >
           {statusLabel(current)}
-          <ChevronDown className="size-3 opacity-50 group-hover:opacity-100" />
+          <ChevronDown
+            className={cn("size-3 opacity-50 group-hover:opacity-100", size === "field" && "ml-auto size-3.5")}
+          />
         </Badge>
       </DropdownMenuTrigger>
       <DropdownMenuContent onClick={(e) => e.stopPropagation()}>
@@ -970,11 +978,12 @@ export function SocialButtons({
                 </div>
               ) : (
                 <PopoverTrigger
-                  className="flex h-7 items-center gap-1.5 rounded-md border border-dashed border-line-strong px-2 text-xs text-fg-subtle hover:border-fg-subtle hover:text-fg-muted"
+                  className="flex h-7 items-center gap-1 rounded-md border border-dashed border-line-strong px-2 text-xs text-fg-muted hover:border-fg-subtle hover:text-fg"
                   title={`${label} hinzufügen`}
                 >
-                  <Icon className="size-3.5" />
                   <Plus className="size-3" />
+                  <Icon className="size-3.5" />
+                  {label}
                 </PopoverTrigger>
               )}
               <PopoverContent className="w-72">

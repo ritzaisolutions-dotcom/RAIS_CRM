@@ -113,6 +113,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 576,
     title: "RAIS CRM",
+    icon: path.join(__dirname, "icon.png"),
     backgroundColor: "#f5f2ec",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),

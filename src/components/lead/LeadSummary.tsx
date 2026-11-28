@@ -6,7 +6,7 @@ import { PhoneOff, Plus, StickyNote, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/menu";
-import { FollowUpPicker } from "@/components/leads/LeadBits";
+import { FollowUpPicker, StatusMenu } from "@/components/leads/LeadBits";
 import { insertTouchpoint, setListPipelineStatus } from "@/lib/sales/actions";
 import { setLeadPersona } from "@/lib/sales/leadActions";
 import { BUSINESS_TZ } from "@/lib/sales/dates";
@@ -48,7 +48,7 @@ function StatBox({
   className?: string;
 }) {
   return (
-    <div className={cn("min-w-0 px-4 py-3", className)}>
+    <div className={cn("min-w-0 bg-surface px-4 py-3", className)}>
       <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">
         {label}
       </div>
@@ -115,7 +115,10 @@ export function LeadSummary({
   return (
     <section className="overflow-hidden rounded-lg border border-line bg-surface">
       {/* Kennzahlen */}
-      <div className="grid grid-cols-1 divide-y divide-line border-b border-line md:grid-cols-3 md:divide-x md:divide-y-0">
+      <div className="grid grid-cols-1 gap-px border-b border-line bg-line md:grid-cols-2 2xl:grid-cols-4">
+        <StatBox label="Status">
+          <StatusMenu companyId={companyId} status={status} size="field" />
+        </StatBox>
         <StatBox label="Wiedervorlage">
           <FollowUpPicker companyId={companyId} date={nextTouch} personId={mainPersonId} variant="field" />
         </StatBox>
