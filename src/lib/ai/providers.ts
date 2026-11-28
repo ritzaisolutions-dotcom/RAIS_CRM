@@ -9,6 +9,7 @@ import {
   AI_PROVIDERS,
   dropSnapshots,
   isChatModel,
+  refineMistral,
   type AiModel,
   type AiProviderId,
   type AiProviderStatus,
@@ -104,7 +105,8 @@ async function fetchModels(provider: AiProviderId, key: string): Promise<AiModel
   const chat = dropSnapshots([...created.keys()].filter((id) => isChatModel(provider, id))).sort(
     (a, b) => (created.get(b) ?? 0) - (created.get(a) ?? 0) || b.localeCompare(a),
   );
-  return chat.map((id) => ({ provider, id, label: prettyLabel(provider, id) }));
+  const ordered = provider === "mistral" ? refineMistral(chat) : chat;
+  return ordered.map((id) => ({ provider, id, label: prettyLabel(provider, id) }));
 }
 
 /** Alle Anbieter mit Status und Modellen. Ohne Key: leer, nicht konfiguriert. */
