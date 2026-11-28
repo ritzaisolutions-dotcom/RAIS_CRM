@@ -15,6 +15,7 @@ import {
   PanelLeftOpen,
   Search,
   Settings,
+  Sparkles,
   Users,
 } from "lucide-react";
 import { GlobalSearch } from "@/components/GlobalSearch";
@@ -100,6 +101,7 @@ export function EfferdShell({
     },
     { href: "/plan", label: "Plan", icon: CalendarDays },
     { href: "/statistik", label: "Statistik", icon: BarChart3 },
+    { href: "/ki", label: "KI-Chat", icon: Sparkles },
     { href: "/import", label: "Import", icon: FileUp },
     { href: "/vorlagen", label: "E-Mail-Vorlagen", icon: Mail },
   ];
