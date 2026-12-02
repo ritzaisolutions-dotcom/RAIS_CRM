@@ -49,8 +49,22 @@ export const LEAD_SORTS = [
   { key: "firma", label: "Firma A–Z" },
   { key: "neueste", label: "Zuletzt angelegt" },
   { key: "kontakt", label: "Länger nicht kontaktiert" },
+  { key: "heat", label: "Heißeste zuerst" },
 ] as const;
 export type LeadSortKey = (typeof LEAD_SORTS)[number]["key"];
+
+/** Heat-Score-Stufe: ≥70 heiß, 40–69 warm, sonst kalt. */
+export type HeatTier = "heiss" | "warm" | "kalt";
+
+export function heatTier(score: number | null | undefined): HeatTier | null {
+  if (score === null || score === undefined) return null;
+  if (score >= 70) return "heiss";
+  if (score >= 40) return "warm";
+  return "kalt";
+}
+
+export const HEAT_LABEL: Record<HeatTier, string> = { heiss: "Heiß", warm: "Warm", kalt: "Kalt" };
+export const HEAT_TONE: Record<HeatTier, Tone> = { heiss: "red", warm: "orange", kalt: "blue" };
 
 export function parseLeadSort(raw: string | undefined | null): LeadSortKey {
   return LEAD_SORTS.some((s) => s.key === raw) ? (raw as LeadSortKey) : "";

@@ -18,6 +18,7 @@ import {
 import { senderDisplayName } from "@/lib/sales/mail";
 import { asanaConfigured } from "@/lib/integrations/asana";
 import { listEmailAttachments } from "@/lib/sales/attachmentActions";
+import { fetchCompanyRadar } from "@/lib/radar/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,7 @@ export default async function FirmaPage({
     dueCount,
     contactCount,
     attachments,
+    radar,
   ] = await Promise.all([
     fetchCompany(companyId),
     fetchPeople(companyId),
@@ -66,6 +68,7 @@ export default async function FirmaPage({
     countDueLeads(),
     countContactAttempts(companyId),
     listEmailAttachments().catch(() => []),
+    fetchCompanyRadar(companyId).catch(() => ({ heat: null, rows: [] })),
   ]);
   if (!company) notFound();
 
@@ -90,6 +93,7 @@ export default async function FirmaPage({
         contactCount={contactCount}
         asanaConfigured={asanaConfigured()}
         attachments={attachments}
+        radar={radar}
         initialTab={TABS.includes(tab as ComposerTab) ? (tab as ComposerTab) : "note"}
       />
     </EfferdShell>

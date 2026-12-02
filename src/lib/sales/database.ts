@@ -18,6 +18,11 @@ import type {
   OppVariante,
   Person,
   PipelineStatus,
+  RadarItem,
+  RadarProfileState,
+  RadarRun,
+  RadarSignal,
+  LeadSignal,
   SalesTask,
   SavedView,
   Sequence,
@@ -243,6 +248,11 @@ export type Database = {
           updated_at?: string;
         }
       >;
+      radar_runs: TableDef<RadarRun>;
+      radar_items: TableDef<RadarItem>;
+      radar_profile_state: TableDef<RadarProfileState>;
+      radar_signals: TableDef<RadarSignal>;
+      signals: TableDef<LeadSignal>;
       app_settings: TableDef<
         { key: string; value: unknown; updated_at: string },
         { key: string; value?: unknown; updated_at?: string },
@@ -568,6 +578,23 @@ export type Database = {
       };
     };
     Functions: {
+      radar_candidates: {
+        Args: { p_limit: number; p_company_ids?: string[] | null };
+        Returns: {
+          company_id: string;
+          platform: "linkedin" | "instagram";
+          url: string;
+          last_scanned_at: string | null;
+        }[];
+      };
+      lead_heat: {
+        Args: { p_company_id: string };
+        Returns: number | null;
+      };
+      radar_dismiss_signal: {
+        Args: { p_id: string };
+        Returns: undefined;
+      };
       is_app_user: {
         Args: Record<string, never>;
         Returns: boolean;

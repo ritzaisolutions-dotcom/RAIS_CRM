@@ -15,6 +15,8 @@ import {
   fetchWorkflowRules,
 } from "@/lib/sales/queries";
 import { InboundQuarantinePanel } from "@/components/InboundQuarantinePanel";
+import { RadarSettingsPanel } from "@/components/radar/RadarSettingsPanel";
+import { fetchRadarSettings, fetchRadarStatus } from "@/lib/radar/queries";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Einstellungen" };
@@ -28,6 +30,8 @@ export default async function EinstellungenPage() {
     todoBadge,
     connectionStatus,
     quarantine,
+    radarSettings,
+    radarStatus,
   ] = await Promise.all([
     fetchEmailTemplates(),
     fetchSequences(),
@@ -36,6 +40,8 @@ export default async function EinstellungenPage() {
     countOpenTasksDueToday(),
     getConnectionStatus(),
     fetchInboundQuarantine(),
+    fetchRadarSettings(),
+    fetchRadarStatus(),
   ]);
 
   const stepsBySequence: Record<
@@ -53,12 +59,16 @@ export default async function EinstellungenPage() {
       <div className="flex h-full min-h-0 flex-col">
         <PageHeader
           title="Einstellungen"
-          description="Verbindungen, freie Felder, Sequenzen und Workflows. Secrets liegen nur in der Server-Umgebung."
+          description="Verbindungen, Radar, freie Felder, Sequenzen und Workflows. Secrets liegen nur in der Server-Umgebung."
         />
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="stack mx-auto max-w-5xl p-5">
             <ConnectionsPanel status={connectionStatus} />
             <InboundQuarantinePanel items={quarantine} />
+            <RadarSettingsPanel
+              initial={radarSettings}
+              status={{ apify: radarStatus.apify, mistral: radarStatus.mistral }}
+            />
             <CustomFieldsPanel defs={fieldDefs} />
             <div className="flex items-center justify-between rounded-lg border border-line bg-surface px-4 py-3 text-[13px]">
               <span>

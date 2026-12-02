@@ -20,6 +20,8 @@ In der Navigation (Close-Stil, `EfferdShell` = `AppShell`):
 
 - `/leads` — eine Lead-Liste mit Ansichten (`v_leads`; Logik in `src/lib/sales/leads.ts`, Queries in `leadQueries.ts`)
 - `/wiedervorlagen` — fällige Wiedervorlagen + offene Aufgaben
+- `/radar` — Kaufsignale aus LinkedIn/Instagram: Apify scannt wöchentlich (Cron `/api/cron/radar/weekly`, Mo früh) oder per „Jetzt scannen“ die Profil-Links aktiver Leads (max. Profile/Lauf einstellbar), `/api/cron/radar` sammelt alle 15 Min. ein und lässt Mistral bewerten. Kaufsignal → `sales.signals` + Notiz-Touch mit Wiedervorlage heute. Prompts, ICP und Signal-Typen (mit Heat-Punkten) in Einstellungen → Radar (`app_settings` Key `radar`). Code in `src/lib/radar/`, Tabellen `sales.radar_*`. Env: `APIFY_TOKEN`, `MISTRAL_API_KEY`
+- Heat Score (0–100) je Lead: `sales.lead_heat()` als Spalte `heat_score` in `v_leads` (Signale aus `sales.signals` mit Abklingen, Status, Reaktion, ICP, Funkstille); Spalte „Wärme“ + Sortierung „Heißeste zuerst“ in `/leads`
 - `/plan` — Wochenansicht: Google-Termine (Edge Function `calendar-invite`, action `events`, Meet-Button, Zuordnung zum Lead über Teilnehmer-E-Mail) + Wiedervorlagen + Aufgaben je Tag
 - `/statistik` — Kontakte, Kontaktrate, Termine je Woche/Monat, Funnel je Kanal/Quelle/ICP (`sales.lead_stats()`, Logik in `src/lib/sales/stats.ts`; pro Lead gezählt, Berliner Zeit)
 - `/ki` — KI-Chat mit Modellwahl (Claude, ChatGPT, Gemini, Grok, Mistral); Keys nur als Server-Umgebungsvariablen, Anbindung in `src/lib/ai/providers.ts`, Route `/api/ki/chat` streamt Text; Verlauf wird nicht gespeichert

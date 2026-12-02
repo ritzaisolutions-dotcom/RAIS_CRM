@@ -85,6 +85,7 @@ import {
   type LeadColumnFilters,
 } from "@/lib/sales/leadColumnFilters";
 import { cn } from "@/lib/utils";
+import { HeatBadge } from "@/components/leads/HeatBadge";
 
 export function LeadsWorkspace({
   rows,
@@ -244,6 +245,7 @@ export function LeadsWorkspace({
     filter?: { param: string; value: string; options: readonly { key: string; label: string }[] };
   }[] = [
     { label: "Lead" },
+    { label: "Wärme" },
     { label: "Status", filter: { param: P.status, value: columns.status ?? "", options: STATUS_FILTER } },
     { label: "Wiedervorlage", filter: { param: P.wv, value: columns.wv ?? "", options: WV_FILTER } },
     { label: "Kontakte · Kontaktweg", filter: { param: P.kontakte, value: columns.kontakte ?? "", options: KONTAKTE_FILTER } },
@@ -450,7 +452,7 @@ export function LeadsWorkspace({
             }
           />
         ) : (
-          <table className="w-full min-w-[1320px] border-collapse text-[13px]">
+          <table className="w-full min-w-[1420px] border-collapse text-[13px]">
             <thead>
               <tr className="text-left">
                 <th className="sticky top-0 z-10 w-10 border-b border-line bg-surface-2 py-0 pl-4 pr-1">
@@ -523,6 +525,9 @@ export function LeadsWorkspace({
                         })()}
                         <span className="truncate">{r.stadt ?? "—"}</span>
                       </div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-1">
+                      <HeatBadge score={r.heat_score} />
                     </td>
                     <td className="px-3 py-1">
                       <StatusMenu companyId={r.company_id} status={r.status} />

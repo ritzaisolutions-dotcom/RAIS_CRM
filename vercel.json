@@ -9,6 +9,14 @@
     {
       "path": "/api/cron/inbound-email",
       "schedule": "*/20 * * * *"
+    },
+    {
+      "path": "/api/cron/radar/weekly",
+      "schedule": "0 5 * * 1"
+    },
+    {
+      "path": "/api/cron/radar",
+      "schedule": "7,22,37,52 * * * *"
     }
   ]
 }

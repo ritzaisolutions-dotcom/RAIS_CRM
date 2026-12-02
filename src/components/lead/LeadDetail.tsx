@@ -60,6 +60,9 @@ import {
   type Touchpoint,
 } from "@/lib/sales/types";
 import { cn } from "@/lib/utils";
+import { HeatBadge } from "@/components/leads/HeatBadge";
+import { RadarControls, RadarFeed } from "@/components/radar/RadarWorkspace";
+import type { RadarFeedRow } from "@/lib/radar/queries";
 
 export function LeadDetail({
   company,
@@ -77,6 +80,7 @@ export function LeadDetail({
   asanaConfigured = false,
   initialTab = "note",
   attachments = [],
+  radar = { heat: null, rows: [] },
 }: {
   company: Company;
   people: Person[];
@@ -93,6 +97,7 @@ export function LeadDetail({
   asanaConfigured?: boolean;
   initialTab?: ComposerTab;
   attachments?: EmailAttachment[];
+  radar?: { heat: number | null; rows: RadarFeedRow[] };
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<ComposerTab>(initialTab);
@@ -268,6 +273,9 @@ export function LeadDetail({
             <FieldRow label="Kategorie">
               <KategorieMenu companyId={company.id} kategorie={company.kategorie} relationship={company.relationship} />
             </FieldRow>
+            <FieldRow label="Wärme">
+              <HeatBadge score={radar.heat} />
+            </FieldRow>
             <FieldRow label="ICP">
               <IcpMenu companyId={company.id} icp={company.icp ?? "offen"} status={company.pipeline_status} />
             </FieldRow>
@@ -405,6 +413,23 @@ export function LeadDetail({
                 ))}
               </ul>
             )}
+          </Panel>
+
+          <Panel>
+            <PanelHeader
+              title={`Radar${radar.rows.filter((r) => r.isBuyingSignal && !r.dismissed).length ? ` · ${radar.rows.filter((r) => r.isBuyingSignal && !r.dismissed).length} Signal(e)` : ""}`}
+              description="Kaufsignale aus LinkedIn und Instagram"
+              actions={<RadarControls companyIds={[company.id]} label="Scannen" showRefresh={false} />}
+            />
+            <div className="p-3">
+              {radar.rows.length ? (
+                <RadarFeed rows={radar.rows} compact />
+              ) : (
+                <p className="text-[13px] text-fg-subtle">
+                  Noch nichts gescannt. Braucht einen LinkedIn- oder Instagram-Link.
+                </p>
+              )}
+            </div>
           </Panel>
 
           <Panel>

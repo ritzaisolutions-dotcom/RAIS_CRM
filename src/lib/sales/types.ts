@@ -323,6 +323,77 @@ export type LeadRow = Omit<CallListeRow, "bundesland"> & {
   created_at: string;
   icp: Icp;
   notion_id: string | null;
+  /** Heat Score 0–100 (`sales.lead_heat`); null bei Kunde / Kein Interesse / ICP raus. */
+  heat_score: number | null;
+};
+
+export type RadarPlatform = "linkedin" | "instagram";
+
+export type RadarRun = {
+  id: string;
+  platform: RadarPlatform;
+  actor_id: string;
+  apify_run_id: string | null;
+  dataset_id: string | null;
+  trigger: "weekly" | "manual";
+  targets: unknown;
+  status: "running" | "collected" | "failed";
+  item_count: number;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+};
+
+export type RadarItem = {
+  id: string;
+  company_id: string;
+  run_id: string | null;
+  platform: RadarPlatform;
+  kind: "post" | "profile_change";
+  external_id: string;
+  url: string | null;
+  posted_at: string | null;
+  text: string | null;
+  raw: unknown;
+  analyzed_at: string | null;
+  created_at: string;
+};
+
+export type RadarSignal = {
+  id: string;
+  company_id: string;
+  item_id: string;
+  is_buying_signal: boolean;
+  signal_type: string | null;
+  confidence: number;
+  gewicht: number;
+  summary: string | null;
+  dm_opener: string | null;
+  created_at: string;
+  dismissed_at: string | null;
+  dismissed_by: string | null;
+};
+
+export type RadarProfileState = {
+  company_id: string;
+  platform: RadarPlatform;
+  snapshot: unknown;
+  last_scanned_at: string | null;
+};
+
+/** sales.signals (gemeinsam mit der Lead-Engine). */
+export type LeadSignal = {
+  id: string;
+  company_id: string;
+  quelle: string;
+  typ: string;
+  beschreibung: string | null;
+  url: string | null;
+  gewicht: number;
+  signal_datum: string | null;
+  gefunden_am: string;
+  hash: string;
+  created_at: string;
 };
 
 export type ImportLeadResult = {
