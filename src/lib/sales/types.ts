@@ -394,6 +394,14 @@ export type LeadSignal = {
   gefunden_am: string;
   hash: string;
   created_at: string;
+  /** Signal-Monitor v2: Stufe A (DM schreiben) oder B (Aufhänger). */
+  stufe: "A" | "B" | null;
+  code: string | null;
+  /** Wörtliches Zitat aus dem Post, höchstens 15 Wörter. */
+  beleg_zitat: string | null;
+  hook: string | null;
+  sicher: number | null;
+  person_id: string | null;
 };
 
 export type ImportLeadResult = {
