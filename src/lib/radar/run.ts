@@ -1,25 +1,43 @@
 /**
- * Radar-Ablauf (nur Server, service_role):
- *   startScan      → Kandidaten wählen, Apify-Läufe starten
+ * Radar / Signal-Monitor v2 (nur Server, service_role):
+ *   startScan      → Kandidaten wählen, Apify-Läufe starten (Posts, Kommentare, Instagram)
  *   collectRuns    → fertige Läufe einsammeln, Items + Profiländerungen speichern
- *   analyzePending → offene Items je Lead mit Mistral bewerten, Signale anwenden
+ *   analyzePending → Vorfilter, Bewertung je Lead (Mistral), Signale, Outreach nach DM-Fenster
  */
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { businessToday } from "@/lib/sales/dates";
 import type { RadarPlatform } from "@/lib/sales/types";
-import { actorInput, apifyConfigured, getDatasetItems, getRunState, startActorRun } from "./apify";
-import { analyzeLeadItems, RadarAiNotConfigured, type ItemForAnalysis, type Verdict } from "./analyze";
+import {
+  actorInput,
+  apifyConfigured,
+  getDatasetItems,
+  getRunState,
+  MAX_CHARGE_USD,
+  startActorRun,
+  type ScrapeKind,
+} from "./apify";
+import {
+  analyzeLeadItems,
+  RadarAiNotConfigured,
+  writeDm,
+  type ItemForAnalysis,
+  type ItemKind,
+  type LeadContext,
+  type Verdict,
+} from "./analyze";
 import {
   canonicalProfileUrl,
   normalizeInstagram,
   normalizeLinkedin,
+  normalizeLinkedinComments,
   profileChange,
   type NormalizedItem,
   type ProfileSnapshot,
   type RadarTarget,
 } from "./normalize";
-import { parseRadarSettings, RADAR_SETTINGS_KEY, type RadarSettings } from "./settings";
+import { parseRadarSettings, passesPrefilter, RADAR_SETTINGS_KEY, type RadarSettings } from "./settings";
+import { dmWindow } from "./window";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -64,7 +82,7 @@ export async function startScan(input: {
   if (error) throw new Error(`Kandidaten: ${error.message}`);
   if (!candidates?.length) return { runs: 0, profiles: 0, skipped: "Keine Leads mit LinkedIn- oder Instagram-Link." };
 
-  const today = businessToday();
+  // Wochenlauf: letzte Woche; Handstart und Profile ohne früheren Scan: Erstscan-Fenster.
   let runs = 0;
   let profiles = 0;
 
@@ -72,38 +90,56 @@ export async function startScan(input: {
     const rows = candidates.filter((c) => c.platform === platform);
     const targets: RadarTarget[] = [];
     const seen = new Set<string>();
-    let oldest = today;
+    let days = input.trigger === "weekly" ? settings.weeklyDays : settings.firstScanDays;
     for (const r of rows) {
       const url = canonicalProfileUrl(platform, r.url);
       if (!url || seen.has(url)) continue;
       seen.add(url);
       targets.push({ companyId: r.company_id, url });
-      const since = r.last_scanned_at
-        ? businessToday(new Date(new Date(r.last_scanned_at).getTime() - DAY_MS))
-        : businessToday(new Date(Date.now() - settings.firstScanDays * DAY_MS));
-      if (since < oldest) oldest = since;
+      if (!r.last_scanned_at) days = Math.max(days, settings.firstScanDays);
     }
     if (!targets.length) continue;
+    const since = businessToday(new Date(Date.now() - (days + 1) * DAY_MS));
 
-    const actor = platform === "linkedin" ? settings.linkedinActor : settings.instagramActor;
-    const { runId, datasetId } = await startActorRun(
-      actor,
-      actorInput(
+    const kinds: ScrapeKind[] =
+      platform === "instagram"
+        ? ["instagram"]
+        : settings.scanComments
+          ? ["linkedin", "linkedin_comments"]
+          : ["linkedin"];
+
+    for (const kind of kinds) {
+      // Kommentare gibt es nur für Personenprofile.
+      const kindTargets = kind === "linkedin_comments" ? targets.filter((t) => t.url.includes("/in/")) : targets;
+      if (!kindTargets.length) continue;
+      const actor =
+        kind === "linkedin"
+          ? settings.linkedinActor
+          : kind === "linkedin_comments"
+            ? settings.linkedinCommentsActor
+            : settings.instagramActor;
+      const { runId, datasetId } = await startActorRun(
+        actor,
+        actorInput(
+          kind,
+          kindTargets.map((t) => t.url),
+          since,
+          days,
+        ),
+        MAX_CHARGE_USD[kind],
+      );
+      const { error: insErr } = await supabase.from("radar_runs").insert({
         platform,
-        targets.map((t) => t.url),
-        oldest,
-      ),
-    );
-    const { error: insErr } = await supabase.from("radar_runs").insert({
-      platform,
-      actor_id: actor,
-      apify_run_id: runId,
-      dataset_id: datasetId,
-      trigger: input.trigger,
-      targets,
-      status: "running",
-    });
-    if (insErr) throw new Error(`Lauf speichern: ${insErr.message}`);
+        actor_id: actor,
+        apify_run_id: runId,
+        dataset_id: datasetId,
+        trigger: input.trigger,
+        targets: kindTargets,
+        status: "running",
+      });
+      if (insErr) throw new Error(`Lauf speichern: ${insErr.message}`);
+      runs++;
+    }
 
     const now = new Date().toISOString();
     await supabase
@@ -112,7 +148,6 @@ export async function startScan(input: {
         targets.map((t) => ({ company_id: t.companyId, platform, last_scanned_at: now })),
         { onConflict: "company_id,platform" },
       );
-    runs++;
     profiles += targets.length;
   }
 
@@ -175,16 +210,20 @@ export async function collectRuns(): Promise<{ collected: number; failed: number
 
       const raw = await getDatasetItems(state.datasetId || run.dataset_id || "");
       const targets = parseTargets(run.targets);
+      const isComments = run.actor_id === settings.linkedinCommentsActor || /comment/i.test(run.actor_id);
       const normalized =
-        run.platform === "linkedin" ? normalizeLinkedin(raw, targets) : normalizeInstagram(raw, targets);
+        run.platform === "instagram"
+          ? normalizeInstagram(raw, targets)
+          : isComments
+            ? { items: normalizeLinkedinComments(raw, targets), snapshots: new Map<string, ProfileSnapshot>() }
+            : normalizeLinkedin(raw, targets);
 
-      // Posts älter als das Erstscan-Fenster (z. B. angepinnte) ignorieren.
+      // Ältere Beiträge (z. B. angepinnte) ignorieren.
       const cutoff = new Date(run.started_at).getTime() - (settings.firstScanDays + 1) * DAY_MS;
       const items: NormalizedItem[] = normalized.items.filter(
         (i) => !i.postedAt || new Date(i.postedAt).getTime() >= cutoff,
       );
 
-      // Profiländerungen gegen den gespeicherten Snapshot.
       if (normalized.snapshots.size) {
         const ids = [...normalized.snapshots.keys()];
         const { data: states } = await supabase
@@ -241,90 +280,226 @@ export async function collectRuns(): Promise<{ collected: number; failed: number
 }
 
 /* ------------------------------------------------------------------ */
-/* 3. Bewerten + Signale anwenden                                      */
+/* 3. Bewerten, Signale, Outreach                                      */
 /* ------------------------------------------------------------------ */
 
 type PendingItem = {
   id: string;
   company_id: string;
   platform: RadarPlatform;
-  kind: "post" | "profile_change";
+  kind: ItemKind;
   url: string | null;
   posted_at: string | null;
   text: string | null;
   created_at: string;
 };
 
-async function leadContexts(supabase: Admin, companyIds: string[]) {
-  const [{ data: companies }, { data: people }] = await Promise.all([
+type LeadInfo = LeadContext & {
+  personId: string | null;
+  lo: { id: string; status: string; nextTouch: string | null; statusSeit: string | null; tag0: string | null } | null;
+};
+
+async function leadInfos(supabase: Admin, companyIds: string[]): Promise<Map<string, LeadInfo>> {
+  const [{ data: companies }, { data: people }, { data: lo }] = await Promise.all([
     supabase.from("companies").select("id,name,stadt").in("id", companyIds),
     supabase
       .from("people")
-      .select("company_id,name,ist_entscheider,created_at")
+      .select("id,company_id,name,ist_entscheider,created_at,wettbewerber")
       .in("company_id", companyIds)
       .order("ist_entscheider", { ascending: false })
       .order("created_at"),
+    supabase.rpc("radar_dm_status", { p_company_ids: companyIds }),
   ]);
-  const firstPerson = new Map<string, string>();
-  for (const p of people ?? []) if (p.name && !firstPerson.has(p.company_id)) firstPerson.set(p.company_id, p.name);
+  const firstPerson = new Map<string, { id: string; name: string }>();
+  for (const p of people ?? []) if (!firstPerson.has(p.company_id)) firstPerson.set(p.company_id, { id: p.id, name: p.name });
+  const loByCompany = new Map<string, LeadInfo["lo"]>();
+  for (const l of lo ?? []) {
+    if (!loByCompany.has(l.company_id)) {
+      loByCompany.set(l.company_id, {
+        id: l.id,
+        status: l.status,
+        nextTouch: l.next_touch_date,
+        statusSeit: l.status_seit,
+        tag0: l.tag0,
+      });
+    }
+  }
   return new Map(
-    (companies ?? []).map((c) => [
-      c.id,
-      { firma: c.name, stadt: c.stadt ?? null, entscheider: firstPerson.get(c.id) ?? null },
-    ]),
+    (companies ?? []).map((c) => {
+      const p = firstPerson.get(c.id) ?? null;
+      return [
+        c.id,
+        {
+          firma: c.name,
+          stadt: c.stadt ?? null,
+          entscheider: p?.name ?? null,
+          personId: p?.id ?? null,
+          lo: loByCompany.get(c.id) ?? null,
+        },
+      ];
+    }),
   );
 }
 
-async function applyVerdicts(supabase: Admin, companyId: string, items: PendingItem[], verdicts: Verdict[]) {
+const STUFE_RANK = { A: 0, B: 1 } as const;
+
+/** Stärkstes Signal: A vor B, dann Sicherheit, dann neuer. */
+export function strongest(verdicts: Verdict[], items: Map<string, PendingItem>): Verdict | null {
+  const hits = verdicts.filter((v) => v.isBuyingSignal && v.stufe);
+  hits.sort(
+    (a, b) =>
+      STUFE_RANK[a.stufe!] - STUFE_RANK[b.stufe!] ||
+      b.confidence - a.confidence ||
+      (items.get(b.itemId)?.posted_at ?? "").localeCompare(items.get(a.itemId)?.posted_at ?? ""),
+  );
+  return hits[0] ?? null;
+}
+
+function signalQuelle(it: PendingItem | undefined): string {
+  if (!it) return "radar";
+  if (it.platform === "instagram") return "instagram";
+  return it.kind === "comment" ? "linkedin_kommentar" : "linkedin";
+}
+
+async function applyVerdicts(
+  supabase: Admin,
+  settings: RadarSettings,
+  companyId: string,
+  lead: LeadInfo,
+  items: PendingItem[],
+  verdicts: Verdict[],
+): Promise<{ signals: number; outreach: boolean }> {
   const byId = new Map(items.map((i) => [i.id, i]));
+
   const { error } = await supabase.from("radar_signals").upsert(
     verdicts.map((v) => ({
       company_id: companyId,
       item_id: v.itemId,
       is_buying_signal: v.isBuyingSignal,
+      stufe: v.stufe,
+      code: v.code,
       signal_type: v.signalType,
+      beleg_zitat: v.belegZitat,
+      hook: v.hook,
+      wettbewerber: v.wettbewerber,
       confidence: v.confidence,
       gewicht: v.gewicht,
-      summary: v.summary,
-      dm_opener: v.dmOpener,
+      summary: v.summary ?? v.note,
+      dm_opener: null,
     })),
     { onConflict: "item_id", ignoreDuplicates: true },
   );
-  if (error) throw new Error(`Signale speichern: ${error.message}`);
+  if (error) throw new Error(`Bewertungen speichern: ${error.message}`);
 
-  const hits = verdicts.filter((v) => v.isBuyingSignal);
-  if (hits.length) {
-    await supabase.from("signals").upsert(
-      hits.map((v) => {
-        const it = byId.get(v.itemId);
-        return {
-          company_id: companyId,
-          quelle: `radar_${it?.platform ?? "social"}`,
-          typ: v.signalType ?? "Sonstiges",
-          beschreibung: v.summary,
-          url: it?.url ?? null,
-          gewicht: v.gewicht,
-          signal_datum: it?.posted_at ? businessToday(new Date(it.posted_at)) : businessToday(),
-          hash: `radar:${v.itemId}`,
-        };
-      }),
-      { onConflict: "hash", ignoreDuplicates: true },
-    );
-
-    // Wiedervorlage heute: ein Notiz-Touch je Lead und Bewertung (idempotent über source_key).
-    const types = [...new Set(hits.map((h) => h.signalType ?? "Sonstiges"))].join(", ");
-    const first = hits[0];
-    const { error: touchErr } = await supabase.rpc("log_touch", {
-      p_company_id: companyId,
-      p_kanal: "note",
-      p_ergebnis: "kein_ergebnis",
-      p_notiz: `Radar-Kaufsignal: ${types}. ${first.summary ?? ""}`.trim().slice(0, 1000),
-      p_naechster: businessToday(),
-      p_source_key: `radar:${first.itemId}`,
-    });
-    if (touchErr) throw new Error(`Wiedervorlage: ${touchErr.message}`);
+  // Wettbewerber: markieren, kein Signal, kein Outreach.
+  if (verdicts.some((v) => v.wettbewerber)) {
+    if (lead.personId) await supabase.from("people").update({ wettbewerber: true }).eq("id", lead.personId);
+    await markAnalyzed(supabase, items);
+    return { signals: 0, outreach: false };
   }
 
+  const hits = verdicts.filter((v) => v.isBuyingSignal);
+  let outreach = false;
+  if (hits.length) {
+    const { data: inserted } = await supabase
+      .from("signals")
+      .upsert(
+        hits.map((v) => {
+          const it = byId.get(v.itemId);
+          return {
+            company_id: companyId,
+            person_id: lead.personId,
+            quelle: signalQuelle(it),
+            typ: v.code ?? "radar",
+            stufe: v.stufe,
+            code: v.code,
+            beleg_zitat: v.belegZitat,
+            hook: v.hook,
+            sicher: v.confidence / 100,
+            beschreibung: v.summary,
+            url: it?.url ?? null,
+            gewicht: v.gewicht,
+            signal_datum: it?.posted_at ? businessToday(new Date(it.posted_at)) : businessToday(),
+            hash: `radar:${v.itemId}`,
+          };
+        }),
+        { onConflict: "hash" },
+      )
+      .select("id");
+    const signalIds = (inserted ?? []).map((s) => s.id);
+
+    const best = strongest(hits, byId)!;
+    const win = dmWindow({
+      stufe: best.stufe!,
+      loStatus: lead.lo?.status ?? null,
+      tag0: lead.lo?.tag0 ?? null,
+      statusSeit: lead.lo?.statusSeit ?? null,
+      nextTouch: lead.lo?.nextTouch ?? null,
+      today: businessToday(),
+    });
+
+    if (win) {
+      const { data: open } = await supabase
+        .from("outreach")
+        .select("id,signal_ids,aktion,hook")
+        .eq("company_id", companyId)
+        .in("status", ["entwurf", "freigegeben"])
+        .maybeSingle();
+      const openStufeA = open ? await outreachHasA(supabase, open.signal_ids) : false;
+      const replace = !open || (best.stufe === "A" && !openStufeA);
+      const dmText = replace ? await writeDm(settings, lead, best, win.aktion).catch(() => null) : null;
+
+      if (!open) {
+        await supabase.from("outreach").insert({
+          company_id: companyId,
+          person_id: lead.personId,
+          signal_ids: signalIds,
+          hook: best.hook,
+          aktion: win.aktion,
+          faellig_am: win.faelligAm,
+          dm_text: dmText,
+          status: "entwurf",
+        });
+      } else {
+        await supabase
+          .from("outreach")
+          .update({
+            signal_ids: [...new Set([...(open.signal_ids ?? []), ...signalIds])],
+            ...(replace ? { hook: best.hook, aktion: win.aktion, faellig_am: win.faelligAm, dm_text: dmText } : {}),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", open.id);
+      }
+      outreach = true;
+
+      // Wiedervorlage auf den Fälligkeitstag (append-only über log_touch, idempotent).
+      const { error: touchErr } = await supabase.rpc("log_touch", {
+        p_company_id: companyId,
+        p_kanal: "note",
+        p_ergebnis: "kein_ergebnis",
+        p_person_id: lead.personId,
+        p_notiz: `Radar ${best.stufe} ${best.code}: ${best.summary ?? ""}${win.hinweis ? ` (${win.hinweis})` : ""}`
+          .trim()
+          .slice(0, 1000),
+        p_naechster: win.faelligAm,
+        p_source_key: `radar:${best.itemId}`,
+      });
+      if (touchErr) throw new Error(`Wiedervorlage: ${touchErr.message}`);
+    }
+  }
+
+  await markAnalyzed(supabase, items);
+  return { signals: hits.length, outreach };
+}
+
+async function outreachHasA(supabase: Admin, ids: string[] | null): Promise<boolean> {
+  if (!ids?.length) return false;
+  const { count } = await supabase.from("signals").select("id", { count: "exact", head: true }).in("id", ids).eq("stufe", "A");
+  return (count ?? 0) > 0;
+}
+
+async function markAnalyzed(supabase: Admin, items: { id: string }[]) {
+  if (!items.length) return;
   await supabase
     .from("radar_items")
     .update({ analyzed_at: new Date().toISOString() })
@@ -332,13 +507,14 @@ async function applyVerdicts(supabase: Admin, companyId: string, items: PendingI
       "id",
       items.map((i) => i.id),
     );
-  return hits.length;
 }
 
 export async function analyzePending(opts: { maxLeads?: number; deadlineMs?: number } = {}): Promise<{
   leads: number;
   items: number;
+  prefiltered: number;
   signals: number;
+  outreach: number;
   error?: string;
 }> {
   const supabase = createAdminClient();
@@ -351,57 +527,66 @@ export async function analyzePending(opts: { maxLeads?: number; deadlineMs?: num
     .select("id,company_id,platform,kind,url,posted_at,text,created_at")
     .is("analyzed_at", null)
     .order("created_at")
-    .limit(400);
+    .limit(600);
   const pending = (data ?? []) as PendingItem[];
-  if (!pending.length) return { leads: 0, items: 0, signals: 0 };
+  const result = { leads: 0, items: 0, prefiltered: 0, signals: 0, outreach: 0 };
+  if (!pending.length) return result;
+
+  // Vorfilter (Kostenbremse): Texte ohne Stichwort gehen nicht an die KI.
+  const pass: PendingItem[] = [];
+  const drop: PendingItem[] = [];
+  for (const it of pending) {
+    if (it.text && (it.kind === "profile_change" || passesPrefilter(it.text, settings.vorfilter))) pass.push(it);
+    else drop.push(it);
+  }
+  await markAnalyzed(supabase, drop);
+  result.prefiltered = drop.length;
 
   const groups = new Map<string, PendingItem[]>();
-  for (const it of pending) {
+  for (const it of pass) {
     const g = groups.get(it.company_id) ?? [];
     if (g.length < 15) g.push(it);
     groups.set(it.company_id, g);
   }
   const companyIds = [...groups.keys()].slice(0, opts.maxLeads ?? 25);
-  const contexts = await leadContexts(supabase, companyIds);
+  if (!companyIds.length) return result;
+  const infos = await leadInfos(supabase, companyIds);
 
-  let leads = 0;
-  let items = 0;
-  let signals = 0;
   for (const companyId of companyIds) {
     if (Date.now() - started > deadline) break;
     const group = groups.get(companyId)!;
-    const ctx = contexts.get(companyId);
+    const lead = infos.get(companyId);
     try {
-      if (!ctx) throw new Error("Lead nicht gefunden.");
-      const forAi: ItemForAnalysis[] = group
-        .filter((g) => g.text)
-        .map((g) => ({ id: g.id, platform: g.platform, kind: g.kind, postedAt: g.posted_at, text: g.text! }));
-      const verdicts = await analyzeLeadItems(settings, ctx, forAi);
-      signals += await applyVerdicts(supabase, companyId, group, verdicts);
-      leads++;
-      items += group.length;
+      if (!lead) throw new Error("Lead nicht gefunden.");
+      const forAi: ItemForAnalysis[] = group.map((g) => ({
+        id: g.id,
+        platform: g.platform,
+        kind: g.kind,
+        postedAt: g.posted_at,
+        text: g.text!,
+      }));
+      const verdicts = await analyzeLeadItems(settings, lead, forAi);
+      const r = await applyVerdicts(supabase, settings, companyId, lead, group, verdicts);
+      result.leads++;
+      result.items += group.length;
+      result.signals += r.signals;
+      if (r.outreach) result.outreach++;
     } catch (e) {
-      if (e instanceof RadarAiNotConfigured) return { leads, items, signals, error: e.message };
+      if (e instanceof RadarAiNotConfigured) return { ...result, error: e.message };
       const stale = group.filter((g) => Date.now() - new Date(g.created_at).getTime() > GIVE_UP_MS);
-      if (stale.length) {
-        await supabase
-          .from("radar_items")
-          .update({ analyzed_at: new Date().toISOString() })
-          .in(
-            "id",
-            stale.map((s) => s.id),
-          );
-      }
+      await markAnalyzed(supabase, stale);
       console.error("[radar] Bewertung fehlgeschlagen", companyId, e instanceof Error ? e.message : e);
     }
   }
-  return { leads, items, signals };
+
+  if (result.signals) await supabase.rpc("recompute_heat_scores");
+  return result;
 }
 
 /** Cron/after(): einsammeln, dann bewerten. */
 export async function processRadar() {
   const collect = await collectRuns();
   const analyze = await analyzePending();
-  if (collect.collected || collect.failed || analyze.items) revalidateRadar();
+  if (collect.collected || collect.failed || analyze.items || analyze.prefiltered) revalidateRadar();
   return { collect, analyze };
 }

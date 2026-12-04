@@ -349,7 +349,7 @@ export type RadarItem = {
   company_id: string;
   run_id: string | null;
   platform: RadarPlatform;
-  kind: "post" | "profile_change";
+  kind: "post" | "comment" | "profile_change";
   external_id: string;
   url: string | null;
   posted_at: string | null;
@@ -364,6 +364,11 @@ export type RadarSignal = {
   company_id: string;
   item_id: string;
   is_buying_signal: boolean;
+  stufe: "A" | "B" | null;
+  code: string | null;
+  beleg_zitat: string | null;
+  hook: string | null;
+  wettbewerber: boolean;
   signal_type: string | null;
   confidence: number;
   gewicht: number;
@@ -402,6 +407,30 @@ export type LeadSignal = {
   hook: string | null;
   sicher: number | null;
   person_id: string | null;
+};
+
+export type OutreachAktion = "tag0" | "pitch" | "fu" | "vernetzen";
+
+/** sales.outreach (DM-Entwürfe aus dem Signal-Monitor). */
+export type Outreach = {
+  id: string;
+  company_id: string;
+  person_id: string | null;
+  heat_score: number | null;
+  signal_ids: string[];
+  hook: string | null;
+  subject: string | null;
+  body: string | null;
+  dm_text: string | null;
+  logo_url: string | null;
+  brand_color: string | null;
+  video_url: string | null;
+  video_status: string;
+  status: "entwurf" | "freigegeben" | "versendet" | "verworfen";
+  aktion: OutreachAktion | null;
+  faellig_am: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
 export type ImportLeadResult = {
@@ -631,6 +660,8 @@ export type Person = {
   /** Freitext: Haltung, Alter, was ihm wichtig ist … */
   kontext: string | null;
   created_at: string;
+  /** Verkauft selbst KI/Software/Coaching an Makler (Signal-Monitor). */
+  wettbewerber?: boolean;
 };
 
 export type Touchpoint = {

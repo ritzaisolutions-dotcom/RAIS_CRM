@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { Radar } from "lucide-react";
 import { EfferdShell } from "@/components/EfferdShell";
-import { RadarControls, RadarFeed } from "@/components/radar/RadarWorkspace";
+import { OutreachQueue, RadarControls, RadarFeed } from "@/components/radar/RadarWorkspace";
 import { EmptyState, PageHeader, Panel, PanelHeader } from "@/components/ui/panel";
-import { fetchRadarFeed, fetchRadarStatus, type RadarFilter } from "@/lib/radar/queries";
+import { fetchOutreachQueue, fetchRadarFeed, fetchRadarStatus, type RadarFilter } from "@/lib/radar/queries";
+import { businessToday } from "@/lib/sales/dates";
 import { countOpenTasksDueToday } from "@/lib/sales/queries";
 import { cn } from "@/lib/utils";
 
@@ -23,7 +24,7 @@ const fmt = new Intl.DateTimeFormat("de-DE", {
 function parseFilter(p: Record<string, string | undefined>): RadarFilter {
   const days = Number(p.d);
   return {
-    signals: p.sig === "alle" ? "alle" : "ja",
+    signals: p.sig === "alle" || p.sig === "a" || p.sig === "b" ? p.sig : "ja",
     platform: p.p === "linkedin" || p.p === "instagram" ? p.p : "",
     days: DAYS.includes(days as (typeof DAYS)[number]) ? days : 30,
   };
@@ -32,7 +33,7 @@ function parseFilter(p: Record<string, string | undefined>): RadarFilter {
 function href(f: RadarFilter, patch: Partial<RadarFilter>) {
   const n = { ...f, ...patch };
   const qs = new URLSearchParams();
-  if (n.signals === "alle") qs.set("sig", "alle");
+  if (n.signals !== "ja") qs.set("sig", n.signals);
   if (n.platform) qs.set("p", n.platform);
   if (n.days !== 30) qs.set("d", String(n.days));
   const s = qs.toString();
@@ -59,11 +60,13 @@ export default async function RadarPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const filter = parseFilter(await searchParams);
-  const [rows, status, todoBadge] = await Promise.all([
+  const [rows, status, todoBadge, queue] = await Promise.all([
     fetchRadarFeed(filter),
     fetchRadarStatus(),
     countOpenTasksDueToday(),
+    fetchOutreachQueue(),
   ]);
+  const today = businessToday();
 
   const last = status.lastRun;
   const statusLine = [
@@ -96,9 +99,34 @@ export default async function RadarPage({
               <Panel className="px-4 py-3 text-[13px] text-[var(--tone-red-fg)]">Letzter Lauf fehlgeschlagen: {last.error}</Panel>
             ) : null}
 
+            <Panel className="overflow-hidden">
+              <PanelHeader
+                title={
+                  <span className="flex items-center gap-2">
+                    Heute anschreiben
+                    <span className="text-xs font-normal text-fg-subtle">{queue.length}</span>
+                  </span>
+                }
+                description="Stufe A vor B, dann nach Fälligkeit. „Als kontaktiert markieren“ führt die DM-Liste nach SOP nach. Es wird nichts versendet."
+              />
+              {queue.length ? (
+                <OutreachQueue rows={queue} today={today} />
+              ) : (
+                <p className="px-4 py-4 text-[13px] text-fg-subtle">
+                  Gerade nichts offen. Neue Entwürfe entstehen, sobald der Radar ein passendes Signal findet.
+                </p>
+              )}
+            </Panel>
+
             <div className="flex flex-wrap items-center gap-1.5">
               <Chip active={filter.signals === "ja"} href={href(filter, { signals: "ja" })}>
-                Nur Kaufsignale
+                Kaufsignale
+              </Chip>
+              <Chip active={filter.signals === "a"} href={href(filter, { signals: "a" })}>
+                Nur Stufe A
+              </Chip>
+              <Chip active={filter.signals === "b"} href={href(filter, { signals: "b" })}>
+                Nur Stufe B
               </Chip>
               <Chip active={filter.signals === "alle"} href={href(filter, { signals: "alle" })}>
                 Alle Bewertungen
@@ -128,18 +156,18 @@ export default async function RadarPage({
               <PanelHeader
                 title={
                   <span className="flex items-center gap-2">
-                    {filter.signals === "ja" ? "Kaufsignale" : "Alle Bewertungen"}
+                    {filter.signals === "alle" ? "Alle Bewertungen" : filter.signals === "a" ? "Stufe A" : filter.signals === "b" ? "Stufe B" : "Kaufsignale"}
                     <span className="text-xs font-normal text-fg-subtle">{rows.length}</span>
                   </span>
                 }
-                description="Bei einem Kaufsignal steht die Wiedervorlage des Leads automatisch auf heute."
+                description="Jedes Signal hat ein wörtliches Zitat als Beleg. Bei einem Signal, das ins DM-Fenster passt, wird die Wiedervorlage auf den Fälligkeitstag gesetzt."
               />
               {rows.length ? (
                 <RadarFeed rows={rows} />
               ) : (
                 <EmptyState
                   icon={<Radar />}
-                  title={filter.signals === "ja" ? "Keine Kaufsignale im Zeitraum" : "Noch nichts bewertet"}
+                  title={filter.signals === "alle" ? "Noch nichts bewertet" : "Keine Kaufsignale im Zeitraum"}
                   description="Der Radar prüft wöchentlich LinkedIn- und Instagram-Profile aller aktiven Leads. Mit „Jetzt scannen“ startest du sofort."
                 />
               )}

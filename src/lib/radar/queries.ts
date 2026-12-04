@@ -11,12 +11,17 @@ export type RadarFeedRow = {
   firma: string;
   stadt: string | null;
   platform: RadarPlatform;
-  kind: "post" | "profile_change";
+  kind: "post" | "comment" | "profile_change";
   url: string | null;
   postedAt: string | null;
   text: string | null;
   isBuyingSignal: boolean;
+  stufe: "A" | "B" | null;
+  code: string | null;
   signalType: string | null;
+  belegZitat: string | null;
+  hook: string | null;
+  wettbewerber: boolean;
   confidence: number;
   summary: string | null;
   dmOpener: string | null;
@@ -25,7 +30,8 @@ export type RadarFeedRow = {
 };
 
 export type RadarFilter = {
-  signals: "ja" | "alle";
+  /** ja = Kaufsignale (A+B), a / b = nur diese Stufe, alle = alle Bewertungen. */
+  signals: "ja" | "a" | "b" | "alle";
   platform: "" | RadarPlatform;
   days: number;
 };
@@ -39,7 +45,9 @@ export async function fetchRadarFeed(filter: RadarFilter, companyId?: string): P
     .gte("created_at", since)
     .order("created_at", { ascending: false })
     .limit(300);
-  if (filter.signals === "ja") q = q.eq("is_buying_signal", true).is("dismissed_at", null);
+  if (filter.signals !== "alle") q = q.eq("is_buying_signal", true).is("dismissed_at", null);
+  if (filter.signals === "a") q = q.eq("stufe", "A");
+  if (filter.signals === "b") q = q.eq("stufe", "B");
   if (companyId) q = q.eq("company_id", companyId);
   const { data: signals } = await q;
   if (!signals?.length) return [];
@@ -53,7 +61,7 @@ export async function fetchRadarFeed(filter: RadarFilter, companyId?: string): P
   const itemById = new Map((items ?? []).map((i) => [i.id, i]));
   const companyById = new Map((companies ?? []).map((c) => [c.id, c]));
 
-  return signals.flatMap((s): RadarFeedRow[] => {
+  const rows = signals.flatMap((s): RadarFeedRow[] => {
     const it = itemById.get(s.item_id);
     if (!it) return [];
     if (filter.platform && it.platform !== filter.platform) return [];
@@ -70,7 +78,12 @@ export async function fetchRadarFeed(filter: RadarFilter, companyId?: string): P
         postedAt: it.posted_at,
         text: it.text,
         isBuyingSignal: s.is_buying_signal,
+        stufe: s.stufe,
+        code: s.code,
         signalType: s.signal_type,
+        belegZitat: s.beleg_zitat,
+        hook: s.hook,
+        wettbewerber: s.wettbewerber,
         confidence: s.confidence,
         summary: s.summary,
         dmOpener: s.dm_opener,
@@ -79,6 +92,59 @@ export async function fetchRadarFeed(filter: RadarFilter, companyId?: string): P
       },
     ];
   });
+  // Stufe A vor B, dann neueste zuerst.
+  const rank = (r: RadarFeedRow) => (r.stufe === "A" ? 0 : r.stufe === "B" ? 1 : 2);
+  return rows.sort((a, b) => rank(a) - rank(b) || (b.postedAt ?? b.createdAt).localeCompare(a.postedAt ?? a.createdAt));
+}
+
+export type OutreachRow = {
+  id: string;
+  companyId: string;
+  firma: string;
+  stadt: string | null;
+  personName: string | null;
+  linkedinUrl: string | null;
+  aktion: "tag0" | "pitch" | "fu" | "vernetzen" | null;
+  faelligAm: string | null;
+  hook: string | null;
+  dmText: string | null;
+  stufe: "A" | "B" | null;
+  code: string | null;
+  belegZitat: string | null;
+  beschreibung: string | null;
+  quelle: string | null;
+  signalUrl: string | null;
+  signalDatum: string | null;
+  dmStatus: string | null;
+  heat: number | null;
+};
+
+/** „Heute anschreiben“: offene Entwürfe, A vor B, dann nach Fälligkeit. */
+export async function fetchOutreachQueue(): Promise<OutreachRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("radar_outreach_queue");
+  if (error || !Array.isArray(data)) return [];
+  return data.map((r) => ({
+    id: r.id,
+    companyId: r.company_id,
+    firma: r.firma,
+    stadt: r.stadt,
+    personName: r.person_name,
+    linkedinUrl: r.linkedin_url,
+    aktion: r.aktion,
+    faelligAm: r.faellig_am,
+    hook: r.hook,
+    dmText: r.dm_text,
+    stufe: r.stufe,
+    code: r.code,
+    belegZitat: r.beleg_zitat,
+    beschreibung: r.beschreibung,
+    quelle: r.quelle,
+    signalUrl: r.signal_url,
+    signalDatum: r.signal_datum,
+    dmStatus: r.dm_status,
+    heat: r.heat_score,
+  }));
 }
 
 export type RadarStatus = {

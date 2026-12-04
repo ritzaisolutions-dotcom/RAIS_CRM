@@ -23,6 +23,7 @@ import type {
   RadarRun,
   RadarSignal,
   LeadSignal,
+  Outreach,
   SalesTask,
   SavedView,
   Sequence,
@@ -148,6 +149,7 @@ export type Database = {
           telefon?: string | null;
           linkedin_url?: string | null;
           ist_entscheider?: boolean;
+          wettbewerber?: boolean;
         }
       >;
       touchpoints: TableDef<
@@ -253,6 +255,7 @@ export type Database = {
       radar_profile_state: TableDef<RadarProfileState>;
       radar_signals: TableDef<RadarSignal>;
       signals: TableDef<LeadSignal>;
+      outreach: TableDef<Outreach>;
       app_settings: TableDef<
         { key: string; value: unknown; updated_at: string },
         { key: string; value?: unknown; updated_at?: string },
@@ -590,6 +593,50 @@ export type Database = {
       lead_heat: {
         Args: { p_company_id: string };
         Returns: number | null;
+      };
+      radar_dm_status: {
+        Args: { p_company_ids: string[] };
+        Returns: {
+          company_id: string;
+          id: string;
+          status: string;
+          next_touch_date: string | null;
+          status_seit: string | null;
+          tag0: string | null;
+        }[];
+      };
+      radar_outreach_queue: {
+        Args: Record<string, never>;
+        Returns: {
+          id: string;
+          company_id: string;
+          firma: string;
+          stadt: string | null;
+          person_name: string | null;
+          linkedin_url: string | null;
+          aktion: "tag0" | "pitch" | "fu" | "vernetzen" | null;
+          faellig_am: string | null;
+          hook: string | null;
+          dm_text: string | null;
+          stufe: "A" | "B" | null;
+          code: string | null;
+          beleg_zitat: string | null;
+          beschreibung: string | null;
+          quelle: string | null;
+          signal_url: string | null;
+          signal_datum: string | null;
+          dm_status: string | null;
+          heat_score: number | null;
+          created_at: string;
+        }[];
+      };
+      radar_outreach_done: {
+        Args: { p_outreach_id: string; p_status: "versendet" | "verworfen" };
+        Returns: Json;
+      };
+      recompute_heat_scores: {
+        Args: Record<string, never>;
+        Returns: number;
       };
       radar_dismiss_signal: {
         Args: { p_id: string };

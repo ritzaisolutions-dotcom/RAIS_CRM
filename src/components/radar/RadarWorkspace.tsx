@@ -7,8 +7,8 @@ import { Check, Copy, ExternalLink, Loader2, RefreshCw, ScanSearch, X } from "lu
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InstagramIcon, LinkedinIcon } from "@/components/leads/BrandIcons";
-import { dismissRadarSignal, refreshRadar, startRadarScan } from "@/lib/radar/actions";
-import type { RadarFeedRow } from "@/lib/radar/queries";
+import { dismissRadarSignal, finishOutreach, refreshRadar, startRadarScan } from "@/lib/radar/actions";
+import type { OutreachRow, RadarFeedRow } from "@/lib/radar/queries";
 import { cn } from "@/lib/utils";
 
 const dateFmt = new Intl.DateTimeFormat("de-DE", {
@@ -108,8 +108,8 @@ function CopyButton({ text }: { text: string }) {
     <Button
       variant="ghost"
       size="icon-sm"
-      title="DM-Opener kopieren"
-      aria-label="DM-Opener kopieren"
+      title="Kopieren"
+      aria-label="Kopieren"
       onClick={async () => {
         await navigator.clipboard.writeText(text);
         setDone(true);
@@ -143,14 +143,34 @@ function DismissButton({ id }: { id: string }) {
   );
 }
 
+export function StufeBadge({ stufe }: { stufe: "A" | "B" | null }) {
+  if (!stufe) return null;
+  return (
+    <Badge tone={stufe === "A" ? "orange" : "gray"} title={stufe === "A" ? "Stufe A, DM schreiben" : "Stufe B, Aufhänger"}>
+      {stufe}
+    </Badge>
+  );
+}
+
 function SignalCell({ row }: { row: RadarFeedRow }) {
   if (row.dismissed) return <Badge tone="gray">Verworfen</Badge>;
+  if (row.wettbewerber) return <Badge tone="red">Wettbewerber</Badge>;
   return row.isBuyingSignal ? (
-    <Badge tone="green" dot>
-      Ja
-    </Badge>
+    <span className="inline-flex items-center gap-1">
+      <Badge tone="green" dot>
+        Ja
+      </Badge>
+      <StufeBadge stufe={row.stufe} />
+    </span>
   ) : (
     <Badge tone="gray">Nein</Badge>
+  );
+}
+
+function Zitat({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <p className="mt-1 border-l-2 border-line-strong pl-2 text-xs italic text-fg-muted">„{text}“</p>
   );
 }
 
@@ -170,10 +190,11 @@ export function RadarFeed({ rows, compact = false }: { rows: RadarFeedRow[]; com
               <span className="ml-auto text-xs text-fg-subtle tabular-nums">{formatRadarDate(r.postedAt ?? r.createdAt)}</span>
             </div>
             {r.summary ? <p className="text-fg-muted">{r.summary}</p> : null}
-            {r.dmOpener ? (
+            <Zitat text={r.belegZitat} />
+            {r.hook ? (
               <div className="mt-1.5 flex items-start gap-1 rounded bg-surface-2 p-2 text-xs">
-                <p className="flex-1 whitespace-pre-line">{r.dmOpener}</p>
-                <CopyButton text={r.dmOpener} />
+                <p className="flex-1 whitespace-pre-line">{r.hook}</p>
+                <CopyButton text={r.hook} />
               </div>
             ) : null}
             {r.url ? (
@@ -198,7 +219,7 @@ export function RadarFeed({ rows, compact = false }: { rows: RadarFeedRow[]; com
             <th className="px-2 py-2 font-medium">Kaufsignal</th>
             <th className="px-2 py-2 font-medium">Typ</th>
             <th className="px-2 py-2 font-medium">Zusammenfassung</th>
-            <th className="px-2 py-2 font-medium">DM-Opener</th>
+            <th className="px-2 py-2 font-medium">Hook</th>
             <th className="px-4 py-2" />
           </tr>
         </thead>
@@ -216,7 +237,7 @@ export function RadarFeed({ rows, compact = false }: { rows: RadarFeedRow[]; com
                 <td className="px-2 py-2">
                   <span className="inline-flex items-center gap-1.5 text-fg-muted">
                     <PlatformIcon platform={r.platform} />
-                    {r.kind === "profile_change" ? "Profil" : "Beitrag"}
+                    {r.kind === "profile_change" ? "Profil" : r.kind === "comment" ? "Kommentar" : "Beitrag"}
                   </span>
                 </td>
                 <td className="px-2 py-2 tabular-nums text-fg-muted">{formatRadarDate(r.postedAt ?? r.createdAt)}</td>
@@ -224,9 +245,13 @@ export function RadarFeed({ rows, compact = false }: { rows: RadarFeedRow[]; com
                   <SignalCell row={r} />
                   <div className="mt-0.5 text-[11px] text-fg-subtle tabular-nums">{r.confidence} %</div>
                 </td>
-                <td className="px-2 py-2 font-medium">{r.signalType ?? "—"}</td>
+                <td className="px-2 py-2">
+                  <div className="font-medium">{r.signalType ?? "—"}</div>
+                  {r.code ? <div className="text-[11px] text-fg-subtle">{r.code}</div> : null}
+                </td>
                 <td className="max-w-[22rem] px-2 py-2">
                   <p className="text-fg">{r.summary ?? "—"}</p>
+                  <Zitat text={r.belegZitat} />
                   {r.text ? (
                     <button
                       type="button"
@@ -243,10 +268,10 @@ export function RadarFeed({ rows, compact = false }: { rows: RadarFeedRow[]; com
                   ) : null}
                 </td>
                 <td className="max-w-[20rem] px-2 py-2">
-                  {r.dmOpener ? (
+                  {r.hook ? (
                     <div className="flex items-start gap-1">
-                      <p className="line-clamp-4 flex-1 whitespace-pre-line text-xs text-fg-muted">{r.dmOpener}</p>
-                      <CopyButton text={r.dmOpener} />
+                      <p className="line-clamp-4 flex-1 whitespace-pre-line text-xs text-fg-muted">{r.hook}</p>
+                      <CopyButton text={r.hook} />
                     </div>
                   ) : (
                     <span className="text-fg-subtle">—</span>
@@ -270,5 +295,112 @@ export function RadarFeed({ rows, compact = false }: { rows: RadarFeedRow[]; com
         </tbody>
       </table>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Heute anschreiben                                                   */
+/* ------------------------------------------------------------------ */
+
+const AKTION_LABEL: Record<string, string> = { tag0: "Tag 0", pitch: "Pitch", fu: "Follow-up", vernetzen: "Vernetzen" };
+
+function OutreachButtons({ row }: { row: OutreachRow }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [err, setErr] = useState<string | null>(null);
+  const act = (status: "versendet" | "verworfen") =>
+    start(async () => {
+      setErr(null);
+      const res = await finishOutreach(row.id, status);
+      if (res.error) setErr(res.error);
+      router.refresh();
+    });
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {row.dmText ? <CopyTextButton text={row.dmText} label="DM kopieren" /> : null}
+      {row.linkedinUrl ? (
+        <Button variant="secondary" size="sm" asChild>
+          <a href={row.linkedinUrl} target="_blank" rel="noreferrer">
+            <ExternalLink />
+            Profil
+          </a>
+        </Button>
+      ) : null}
+      <Button size="sm" disabled={pending} onClick={() => act("versendet")}>
+        {pending ? <Loader2 className="animate-spin" /> : <Check />}
+        Als kontaktiert markieren
+      </Button>
+      <Button variant="ghost" size="sm" disabled={pending} onClick={() => act("verworfen")}>
+        Verwerfen
+      </Button>
+      {err ? <span className="text-xs text-[var(--tone-red-fg)]">{err}</span> : null}
+    </div>
+  );
+}
+
+function CopyTextButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      onClick={async () => {
+        await navigator.clipboard.writeText(text);
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      }}
+    >
+      {done ? <Check /> : <Copy />}
+      {done ? "Kopiert" : label}
+    </Button>
+  );
+}
+
+export function OutreachQueue({ rows, today }: { rows: OutreachRow[]; today: string }) {
+  return (
+    <ul className="divide-y divide-line">
+      {rows.map((r) => {
+        const due = r.faelligAm && r.faelligAm <= today;
+        return (
+          <li key={r.id} className="grid gap-2 px-4 py-3 text-[13px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <StufeBadge stufe={r.stufe} />
+              <Link href={`/firma/${r.companyId}`} className="font-medium hover:underline">
+                {r.firma}
+              </Link>
+              <span className="text-xs text-fg-subtle">
+                {[r.personName, r.stadt].filter(Boolean).join(" · ")}
+              </span>
+              <span className="ml-auto flex items-center gap-1.5">
+                {r.aktion ? <Badge tone="blue">{AKTION_LABEL[r.aktion] ?? r.aktion}</Badge> : null}
+                {r.faelligAm ? (
+                  <span className={cn("text-xs tabular-nums", due ? "font-medium text-accent-fg" : "text-fg-muted")}>
+                    {due ? "heute fällig" : `fällig ${formatRadarDate(r.faelligAm)}`}
+                  </span>
+                ) : null}
+                <Badge tone="gray">{r.dmStatus ? `DM ${r.dmStatus}` : "nicht in der DM-Liste"}</Badge>
+              </span>
+            </div>
+            <div className="text-fg-muted">
+              {r.code ? <span className="mr-1.5 text-xs font-medium text-fg">{r.code}</span> : null}
+              {r.beschreibung}
+              {r.signalDatum ? <span className="ml-1 text-xs text-fg-subtle">({formatRadarDate(r.signalDatum)})</span> : null}
+              {r.signalUrl ? (
+                <a href={r.signalUrl} target="_blank" rel="noreferrer" className="ml-1.5 text-xs text-accent-fg hover:underline">
+                  Beleg ansehen
+                </a>
+              ) : null}
+              <Zitat text={r.belegZitat} />
+            </div>
+            {r.dmText ? (
+              <p className="whitespace-pre-line rounded-md bg-surface-2 p-2.5 text-[13px]">{r.dmText}</p>
+            ) : r.hook ? (
+              <p className="rounded-md bg-surface-2 p-2.5 text-[13px]">{r.hook}</p>
+            ) : null}
+            <OutreachButtons row={r} />
+          </li>
+        );
+      })}
+    </ul>
   );
 }

@@ -10,7 +10,7 @@ export type RadarTarget = { companyId: string; url: string };
 export type NormalizedItem = {
   companyId: string;
   platform: RadarPlatform;
-  kind: "post" | "profile_change";
+  kind: "post" | "comment" | "profile_change";
   externalId: string;
   url: string | null;
   postedAt: string | null;
@@ -157,6 +157,63 @@ export function normalizeLinkedin(
     if (headline && !snapshots.has(companyId)) snapshots.set(companyId, { headline });
   }
   return { items: out, snapshots };
+}
+
+/* ------------------------------------------------------------------ */
+/* LinkedIn-Kommentare des GF (harvestapi/linkedin-profile-comments)   */
+/* ------------------------------------------------------------------ */
+
+export function normalizeLinkedinComments(items: unknown[], targets: RadarTarget[]): NormalizedItem[] {
+  const index = buildIndex("linkedin", targets);
+  const single = targets.length === 1 ? targets[0].companyId : null;
+  const out: NormalizedItem[] = [];
+  for (const it of items) {
+    if (!isObj(it) || str(it.error)) continue;
+    const query = isObj(it.query) ? it.query : {};
+    const actor = isObj(it.actor) ? it.actor : isObj(it.author) ? it.author : {};
+    const pid = str(actor.publicIdentifier);
+    const candidates = [
+      str(query.profile),
+      str(query.profileUrl),
+      str(query.targetUrl),
+      str(query.url),
+      str(it.inputUrl),
+      str(it.profileUrl),
+      str(actor.linkedinUrl),
+      pid ? `https://www.linkedin.com/in/${pid}/` : null,
+    ];
+    let companyId: string | null = null;
+    for (const c of candidates) {
+      const key = profileKey("linkedin", c);
+      if (key && index.has(key)) {
+        companyId = index.get(key)!;
+        break;
+      }
+    }
+    companyId ??= single;
+    if (!companyId) continue;
+
+    const text = clip(str(it.commentary) ?? str(it.text) ?? str(it.content) ?? str(it.comment));
+    const url = str(it.linkedinUrl) ?? str(it.commentUrl) ?? str(it.url) ?? str(it.postUrl);
+    const id = str(it.id) ?? str(it.urn) ?? url;
+    if (!id || !text) continue;
+    const post = isObj(it.post) ? it.post : null;
+    const postText = str(post?.content) ?? str(post?.text) ?? str(it.postContent);
+    const createdAtObj = isObj(it.createdAt) ? it.createdAt : null;
+    out.push({
+      companyId,
+      platform: "linkedin",
+      kind: "comment",
+      externalId: `lic:${id}`,
+      url,
+      postedAt: toIso(createdAtObj?.timestamp) ?? toIso(it.createdAt) ?? toIso(it.postedAt) ?? toIso(it.date),
+      text: clip(postText ? `${text}
+
+(Kommentar unter: ${postText.slice(0, 600)})` : text),
+      raw: slimRaw(it, ["id", "linkedinUrl", "createdAt", "postedAt"]),
+    });
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ */

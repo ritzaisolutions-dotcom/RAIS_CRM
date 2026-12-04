@@ -3,7 +3,6 @@
  * Läufe werden asynchron gestartet und später eingesammelt, weil Scrapes
  * länger dauern können als eine Vercel-Function laufen darf.
  */
-import type { RadarPlatform } from "@/lib/sales/types";
 
 const API = "https://api.apify.com/v2";
 
@@ -38,17 +37,26 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 /** „user/name“ → „user~name“ (Apify-API-Schreibweise). */
 const actorPath = (actor: string) => encodeURIComponent(actor.replace("/", "~"));
 
-/** Actor-Input je Plattform. `sinceYmd` = ältestes Datum (YYYY-MM-DD). */
-export function actorInput(platform: RadarPlatform, urls: string[], sinceYmd: string): Record<string, unknown> {
-  if (platform === "linkedin") {
+export type ScrapeKind = "linkedin" | "linkedin_comments" | "instagram";
+
+/** Actor-Input je Scrape-Art. `sinceYmd` = ältestes Datum (YYYY-MM-DD), `days` = Zeitraum. */
+export function actorInput(kind: ScrapeKind, urls: string[], sinceYmd: string, days: number): Record<string, unknown> {
+  if (kind === "linkedin") {
     return {
       targetUrls: urls,
-      maxPosts: 10,
+      maxPosts: 5,
       postedLimitDate: sinceYmd,
       includeReposts: false,
       includeQuotePosts: true,
       scrapeReactions: false,
       scrapeComments: false,
+    };
+  }
+  if (kind === "linkedin_comments") {
+    return {
+      profiles: urls,
+      maxItems: 3,
+      postedLimit: days <= 7 ? "week" : "month",
     };
   }
   return {
@@ -60,6 +68,13 @@ export function actorInput(platform: RadarPlatform, urls: string[], sinceYmd: st
   };
 }
 
+/** Kostendeckel je Lauf (USD), wie im Signal-Monitor v2. */
+export const MAX_CHARGE_USD: Record<ScrapeKind, number> = {
+  linkedin: 1.5,
+  linkedin_comments: 1,
+  instagram: 1.5,
+};
+
 type RunData = {
   id: string;
   status: string;
@@ -69,8 +84,10 @@ type RunData = {
 export async function startActorRun(
   actor: string,
   input: Record<string, unknown>,
+  maxTotalChargeUsd?: number,
 ): Promise<{ runId: string; datasetId: string }> {
-  const { data } = await call<{ data: RunData }>(`/acts/${actorPath(actor)}/runs`, {
+  const qs = maxTotalChargeUsd ? `?maxTotalChargeUsd=${maxTotalChargeUsd}` : "";
+  const { data } = await call<{ data: RunData }>(`/acts/${actorPath(actor)}/runs${qs}`, {
     method: "POST",
     body: JSON.stringify(input),
   });

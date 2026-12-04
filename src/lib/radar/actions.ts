@@ -67,11 +67,29 @@ export async function dismissRadarSignal(id: string): Promise<Result> {
   return { ok: true };
 }
 
+/** DM als kontaktiert markieren (führt die DM-Liste nach SOP nach) oder verwerfen. Versendet nichts. */
+export async function finishOutreach(id: string, status: "versendet" | "verworfen"): Promise<Result> {
+  const parsed = z.object({ id: z.string().uuid(), status: z.enum(["versendet", "verworfen"]) }).safeParse({ id, status });
+  if (!parsed.success) return { error: "Ungültige Eingabe." };
+  const supabase = await requireUser();
+  if (!supabase) return { error: "Nicht angemeldet." };
+  const { data, error } = await supabase.rpc("radar_outreach_done", {
+    p_outreach_id: parsed.data.id,
+    p_status: parsed.data.status,
+  });
+  if (error) return { error: safeDatabaseError(error, "radar-outreach-done") };
+  if (!data || typeof data !== "object" || Array.isArray(data) || data.ok !== true) {
+    return { error: "Eintrag ist schon erledigt." };
+  }
+  revalidatePath("/radar");
+  return { ok: true };
+}
+
 export async function saveRadarSettings(input: RadarSettings): Promise<Result> {
   const parsed = radarSettingsSchema.safeParse(input);
   if (!parsed.success) return { error: validationError(parsed.error) };
-  const names = parsed.data.signalTypes.map((t) => t.name.toLowerCase());
-  if (new Set(names).size !== names.length) return { error: "Signal-Typen müssen eindeutige Namen haben." };
+  const codes = parsed.data.signalTypes.map((t) => t.code.toUpperCase());
+  if (new Set(codes).size !== codes.length) return { error: "Signal-Typen müssen eindeutige Codes haben." };
 
   const supabase = await requireUser();
   if (!supabase) return { error: "Nicht angemeldet." };

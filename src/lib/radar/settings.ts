@@ -1,6 +1,7 @@
 /**
- * Radar-Einstellungen (app_settings, Key `radar`): Prompts, ICP, Signal-Typen,
- * Modell, Kostenbremse, Apify-Actors. Reine Daten + Defaults, ohne Server-Code,
+ * Radar-Einstellungen (app_settings, Key `radar`): Signal-Katalog (Stufe A/B),
+ * Ausschlüsse, Wettbewerber-Regel, Vorfilter, Hook- und DM-Regeln, Modell,
+ * Kostenbremse, Apify-Actors. Reine Daten + Defaults, ohne Server-Code,
  * damit Client-Formular und Server dieselbe Form teilen.
  */
 import { z } from "zod";
@@ -8,90 +9,123 @@ import { z } from "zod";
 export const RADAR_SETTINGS_KEY = "radar";
 
 export const signalTypeSchema = z.object({
+  /** Kurzcode, z. B. A1_SCHMERZ_ANFRAGEN. Landet in sales.signals.code. */
+  code: z
+    .string()
+    .trim()
+    .min(2)
+    .max(60)
+    .regex(/^[A-Za-z0-9_]+$/, "Code nur aus Buchstaben, Ziffern und _"),
   name: z.string().trim().min(1).max(80),
+  stufe: z.enum(["A", "B"]),
   beschreibung: z.string().trim().max(600).default(""),
   aktiv: z.boolean().default(true),
-  /** Punkte für den Heat Score (0–50), wenn ein Signal dieses Typs gefunden wird. */
-  gewicht: z.number().int().min(0).max(50).default(20),
+  /** Punkte für den Heat Score (0–50). */
+  gewicht: z.number().int().min(0).max(50).default(15),
 });
 export type SignalType = z.infer<typeof signalTypeSchema>;
 
 export const radarSettingsSchema = z.object({
   weeklyEnabled: z.boolean().default(true),
   maxProfiles: z.number().int().min(1).max(1000).default(200),
-  /** Erster Scan eines Profils: so viele Tage zurück. */
+  /** Wochenlauf: so viele Tage zurück. Handstart und erster Scan: firstScanDays. */
+  weeklyDays: z.number().int().min(1).max(60).default(7),
   firstScanDays: z.number().int().min(1).max(180).default(30),
-  /** Ab dieser Sicherheit (0–100) zählt ein Urteil als Kaufsignal. */
-  minConfidence: z.number().int().min(0).max(100).default(60),
+  /** Unter dieser Sicherheit (0–100) höchstens Stufe B, nie A. */
+  minConfidenceA: z.number().int().min(0).max(100).default(60),
+  /** LinkedIn-Kommentare der GF mit scannen (B4). */
+  scanComments: z.boolean().default(true),
   model: z.string().trim().min(1).max(100).default("mistral-medium-latest"),
   icp: z.string().trim().max(4000),
   signalPrompt: z.string().trim().max(8000),
-  dmPrompt: z.string().trim().max(8000),
+  ausschluss: z.string().trim().max(4000),
+  wettbewerberRegel: z.string().trim().max(4000),
+  hookRegeln: z.string().trim().max(4000),
+  dmRegeln: z.string().trim().max(4000),
+  vorfilter: z.array(z.string().trim().min(2).max(40)).min(1).max(200),
   signalTypes: z.array(signalTypeSchema).min(1).max(30),
   linkedinActor: z.string().trim().min(3).max(120).default("harvestapi/linkedin-profile-posts"),
+  linkedinCommentsActor: z.string().trim().min(3).max(120).default("harvestapi/linkedin-profile-comments"),
   instagramActor: z.string().trim().min(3).max(120).default("apify/instagram-scraper"),
 });
 export type RadarSettings = z.infer<typeof radarSettingsSchema>;
 
-export const FALLBACK_SIGNAL_TYPE = "Sonstiges";
-
 export const DEFAULT_SIGNAL_TYPES: SignalType[] = [
   {
-    name: "Anfragen-Überlastung",
+    code: "A1_SCHMERZ_ANFRAGEN",
+    name: "Schmerz Anfragen",
+    stufe: "A",
     beschreibung:
-      "Klagt über zu viele Anfragen, langsame Reaktionszeiten, volle Postfächer, Besichtigungs-Chaos oder fehlende Zeit fürs Kerngeschäft.",
-    aktiv: true,
-    gewicht: 35,
-  },
-  {
-    name: "Mitarbeitersuche",
-    beschreibung:
-      "Sucht Assistenz, Backoffice, Vertriebsinnendienst, Immobilienkaufmann/-frau oder neue Makler. Zeigt Arbeitslast und Wachstum.",
+      "GF beschreibt Überlastung, zu viele Anfragen, Rückrufe, Erreichbarkeit, Abend- oder Wochenendanfragen, Nachfassen, keine Zeit im Büro.",
     aktiv: true,
     gewicht: 30,
   },
   {
-    name: "Wachstum/Expansion",
-    beschreibung: "Neues Büro, neue Region, Team wächst, Jubiläum mit Wachstumszahlen, Übernahme.",
-    aktiv: true,
-    gewicht: 25,
-  },
-  {
-    name: "Tool-/CRM-Wechsel",
+    code: "A2_STELLE_BACKOFFICE",
+    name: "Stelle Backoffice",
+    stufe: "A",
     beschreibung:
-      "Spricht über Digitalisierung, KI, Automatisierung, CRM (onOffice, Propstack, FLOWFACT) oder sucht neue Software.",
+      "EIGENE Stelle für Assistenz, Backoffice, Vertriebsinnendienst, Kundenservice, Teamassistenz, Bürokraft.",
     aktiv: true,
-    gewicht: 25,
+    gewicht: 30,
   },
   {
-    name: "Werbung gestartet",
-    beschreibung: "Startet Kampagnen, Ads, Eigentümer-Akquise-Offensiven oder neue Lead-Kanäle.",
+    code: "A3_SYSTEM_UMBAU",
+    name: "System-Umbau",
+    stufe: "A",
+    beschreibung:
+      "GF schreibt über eigenes CRM, eigene Systeme, Prozesse optimieren, Digitalisierung, neue Website, KI im eigenen Büro.",
     aktiv: true,
-    gewicht: 20,
+    gewicht: 30,
   },
   {
-    name: "Neugründung/Führungswechsel",
-    beschreibung: "Neue Firma, neuer Geschäftsführer, Nachfolge, Rebranding.",
+    code: "A4_KOSTEN",
+    name: "Kosten",
+    stufe: "A",
+    beschreibung: "Klage über Portalkosten, Leadkosten, Marketingbudget, Provisionsdruck.",
     aktiv: true,
-    gewicht: 20,
+    gewicht: 30,
   },
   {
-    name: "Akquise-Offensive",
-    beschreibung: "Viele neue Objekte, Vermarktungsoffensive, Hinweise auf steigendes Anfragevolumen.",
+    code: "A5_KI_MEINUNG",
+    name: "KI-Meinung",
+    stufe: "A",
+    beschreibung: "GF äußert eine Haltung zu KI im Maklerbüro (pro oder contra), Interview, Umfrage.",
+    aktiv: true,
+    gewicht: 30,
+  },
+  {
+    code: "B1_WACHSTUM",
+    name: "Wachstum",
+    stufe: "B",
+    beschreibung: "Neue Mitarbeiter, Ausbildungsplätze, Stellen im Vertrieb, neues Büro, neuer Standort.",
     aktiv: true,
     gewicht: 15,
   },
   {
-    name: "Event/Messe",
-    beschreibung: "Besucht oder spricht auf Messen/Events zu Prozessen, PropTech, Vertrieb (Gesprächsanlass).",
+    code: "B2_MEILENSTEIN",
+    name: "Meilenstein",
+    stufe: "B",
+    beschreibung: "Gründung, Jubiläum, erstes Jahr, Auszeichnung, Buch, Podcast.",
     aktiv: true,
-    gewicht: 10,
+    gewicht: 15,
   },
   {
-    name: FALLBACK_SIGNAL_TYPE,
-    beschreibung: "Echtes Kaufsignal, das in keinen anderen Typ passt.",
+    code: "B3_VOLUMEN",
+    name: "Volumen",
+    stufe: "B",
+    beschreibung:
+      "Viele neue Objekte, Anfragenflut bei einem Objekt, Eigentümer-Event mit vielen Teilnehmern.",
     aktiv: true,
-    gewicht: 10,
+    gewicht: 15,
+  },
+  {
+    code: "B4_KOMMENTAR",
+    name: "Kommentar",
+    stufe: "B",
+    beschreibung: "Kommentar des GF unter fremdem Post zu CRM, KI, Leads, Prozessen.",
+    aktiv: true,
+    gewicht: 15,
   },
 ];
 
@@ -106,34 +140,64 @@ export const DEFAULT_ICP = [
 ].join(" ");
 
 export const DEFAULT_SIGNAL_PROMPT = [
-  "Du prüfst Social-Media-Aktivität eines Leads auf echte Kaufsignale für unser Angebot.",
-  "Ein Kaufsignal ist etwas, das einen konkreten Gesprächsanlass JETZT liefert:",
-  "Schmerz, Wachstum, Veränderung oder Investitionsbereitschaft passend zu unserem Angebot.",
-  "Kein Kaufsignal: reine Objektwerbung, Glückwünsche, Feiertagsgrüße, Reposts ohne eigene Aussage, allgemeine Branchennews.",
-  "Sei streng. Lieber kein Signal als ein schwaches. Erfinde nichts, nur was im Text steht.",
+  "Du findest die Makler, denen Kevin JETZT eine DM schreiben sollte, mit belegtem Aufhänger.",
+  "Lieber 5 starke Treffer als 30 schwache. Bewerte jeden Beitrag oder Kommentar einzeln.",
+  "Stufe A heißt DM schreiben (ein Signal reicht), Stufe B ist ein Aufhänger, der nur passt, wenn das DM-Fenster passt.",
+  "Erfinde nichts. Ohne wörtlichen Beleg im Text gibt es kein Signal.",
 ].join(" ");
 
-export const DEFAULT_DM_PROMPT = [
-  "Schreib einen LinkedIn-DM-Einstieg nach RAIS Skript 2, Du-Form, unter 50 Wörtern, genau zwei Absätze.",
-  "Absatz 1: 'Hi [Vorname],' direkt gefolgt von einem Icebreaker, der sich konkret auf diesen Post bezieht (Kategorie C, Post-Bezug).",
-  "Absatz 2: Proof-Satz 'Bei einem anderen Maklerbüro haben wir Anfragen von 15 Stunden auf 2 Minuten Reaktionszeit gebracht",
-  "und ihnen 40 Stunden im Monat abgenommen.' und eine direkte Ja/Nein-Frage wie 'Wäre das auch für euch interessant?'.",
-  "Verboten: Gedankenstriche, Doppelpunkte, Sie-Form, 'Danke für die Vernetzung', Buchungslinks,",
-  "behauptete Zahlen über den Lead, Kundennamen, Bonitätsprüfung oder Objektbewertung als Anker.",
-  "Ist der Vorname unbekannt, schreib 'Hi,'.",
+export const DEFAULT_AUSSCHLUSS = [
+  "Objektinserate und Exposé-Texte, Energieeffizienz von Gebäuden, Mieterhöhungen,",
+  "Rechtsthemen (Räumungsprozess, Teilungserklärung, Gerichtsprozess), Finanzierungsprozess.",
+  "Glückwünsche, Feiertage, Motivation, Sport, Privates ohne Firmenbezug.",
+  "Reposts fremder Stellenanzeigen ohne Bezug zur eigenen Firma.",
+  "Finanzierungsberatung, reine Hausverwaltung, Bauträger, Investoren.",
 ].join(" ");
+
+export const DEFAULT_WETTBEWERBER = [
+  "Verkauft der GF selbst KI, Software, CRM-Erweiterungen, Webinare, Coaching, Partnerprogramme oder Plattformen an Makler,",
+  "ist das kein Signal, sondern wettbewerber = true.",
+  "Bekannte Beispiele: Nicolas Kunz (KI-Webinare für Makler), Christian Seitz (PropTech Immesto),",
+  "Ahmet Görken (Partnerprogramm mit Software), Justus Vogelsang (CoMakler).",
+].join(" ");
+
+export const DEFAULT_HOOK_REGELN = [
+  "Ein Satz in Sie-Form, nur Fakten aus Beleg-Zitat und Beschreibung.",
+  "Keine Gedankenstriche, keine Halbgeviertstriche, keine Doppelpunkte.",
+].join(" ");
+
+export const DEFAULT_DM_REGELN = [
+  "Sie-Form, höchstens 60 Wörter, keine Gedankenstriche, keine Halbgeviertstriche, keine Doppelpunkte, kein Buchungslink.",
+  "Tag 0 und Vernetzen: Hook als erster Satz, kurze Vorstellung (Kevin, RAIS, automatische Anfragenbearbeitung für Makler), eine Frage.",
+  "Pitch und Follow-up: Hook als Einstieg, dann 'Bei einem anderen Maklerbüro haben wir die Reaktionszeit auf Anfragen von 15 Stunden auf 2 Minuten gesenkt und 40 Stunden im Monat eingespart.', dann eine Ja/Nein-Frage.",
+  "Keine Zahlen über den Lead behaupten, keine Kundennamen, keine Bonitätsprüfung oder Objektbewertung.",
+].join(" ");
+
+export const DEFAULT_VORFILTER = (
+  "crm, onoffice, propstack, flowfact, software, system, tool, ki, künstliche intelligenz, chatgpt, automatis, " +
+  "digitalis, prozess, optimier, effizien, anfrage, interessent, rückruf, erreichbar, nachfass, überlast, zeit, " +
+  "assistenz, backoffice, innendienst, wir suchen, verstärkung, stelle, ausbild, azubi, team, kolleg, büro, " +
+  "standort, gründ, jubiläum, jahre, portal, immoscout, kosten, budget, provision"
+).split(", ");
 
 export const DEFAULT_RADAR_SETTINGS: RadarSettings = {
   weeklyEnabled: true,
   maxProfiles: 200,
+  weeklyDays: 7,
   firstScanDays: 30,
-  minConfidence: 60,
+  minConfidenceA: 60,
+  scanComments: true,
   model: "mistral-medium-latest",
   icp: DEFAULT_ICP,
   signalPrompt: DEFAULT_SIGNAL_PROMPT,
-  dmPrompt: DEFAULT_DM_PROMPT,
+  ausschluss: DEFAULT_AUSSCHLUSS,
+  wettbewerberRegel: DEFAULT_WETTBEWERBER,
+  hookRegeln: DEFAULT_HOOK_REGELN,
+  dmRegeln: DEFAULT_DM_REGELN,
+  vorfilter: DEFAULT_VORFILTER,
   signalTypes: DEFAULT_SIGNAL_TYPES,
   linkedinActor: "harvestapi/linkedin-profile-posts",
+  linkedinCommentsActor: "harvestapi/linkedin-profile-comments",
   instagramActor: "apify/instagram-scraper",
 };
 
@@ -149,14 +213,20 @@ export function parseRadarSettings(value: unknown): RadarSettings {
   return radarSettingsSchema.parse(out);
 }
 
-/** Aktive Signal-Typen; „Sonstiges“ ist immer dabei. */
 export function activeSignalTypes(s: RadarSettings): SignalType[] {
-  const active = s.signalTypes.filter((t) => t.aktiv);
-  if (!active.some((t) => t.name === FALLBACK_SIGNAL_TYPE)) {
-    active.push(
-      s.signalTypes.find((t) => t.name === FALLBACK_SIGNAL_TYPE) ??
-        DEFAULT_SIGNAL_TYPES[DEFAULT_SIGNAL_TYPES.length - 1],
-    );
-  }
-  return active;
+  return s.signalTypes.filter((t) => t.aktiv);
+}
+
+/** Vorfilter: true, wenn der Text mindestens ein Stichwort enthält („ki“ nur als ganzes Wort). */
+export function passesPrefilter(text: string, keywords: string[]): boolean {
+  const t = text.toLowerCase();
+  return keywords.some((raw) => {
+    const k = raw.trim().toLowerCase();
+    if (!k) return false;
+    if (k.length <= 3) {
+      const esc = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return new RegExp(`(^|[^a-zäöüß0-9])${esc}([^a-zäöüß0-9]|$)`).test(t);
+    }
+    return t.includes(k);
+  });
 }
