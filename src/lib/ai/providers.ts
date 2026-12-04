@@ -62,6 +62,12 @@ function openaiCompatible(provider: AiProviderId, key: string) {
   return new OpenAI({ apiKey: key, baseURL: BASE_URLS[provider], maxRetries: 1 });
 }
 
+/** OpenAI-kompatibler Client (Mistral, ChatGPT, Gemini, Grok) oder null ohne Key. Nur Server. */
+export function compatibleClient(provider: Exclude<AiProviderId, "anthropic">): OpenAI | null {
+  const key = apiKey(provider);
+  return key ? openaiCompatible(provider, key) : null;
+}
+
 function prettyLabel(provider: AiProviderId, id: string, displayName?: string | null): string {
   if (displayName) return displayName;
   if (provider === "google") return id.replace(/^models\//, "");

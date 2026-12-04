@@ -323,6 +323,114 @@ export type LeadRow = Omit<CallListeRow, "bundesland"> & {
   created_at: string;
   icp: Icp;
   notion_id: string | null;
+  /** Heat Score 0–100 (`sales.lead_heat`); null bei Kunde / Kein Interesse / ICP raus. */
+  heat_score: number | null;
+};
+
+export type RadarPlatform = "linkedin" | "instagram";
+
+export type RadarRun = {
+  id: string;
+  platform: RadarPlatform;
+  actor_id: string;
+  apify_run_id: string | null;
+  dataset_id: string | null;
+  trigger: "weekly" | "manual";
+  targets: unknown;
+  status: "running" | "collected" | "failed";
+  item_count: number;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+};
+
+export type RadarItem = {
+  id: string;
+  company_id: string;
+  run_id: string | null;
+  platform: RadarPlatform;
+  kind: "post" | "comment" | "profile_change";
+  external_id: string;
+  url: string | null;
+  posted_at: string | null;
+  text: string | null;
+  raw: unknown;
+  analyzed_at: string | null;
+  created_at: string;
+};
+
+export type RadarSignal = {
+  id: string;
+  company_id: string;
+  item_id: string;
+  is_buying_signal: boolean;
+  stufe: "A" | "B" | null;
+  code: string | null;
+  beleg_zitat: string | null;
+  hook: string | null;
+  wettbewerber: boolean;
+  signal_type: string | null;
+  confidence: number;
+  gewicht: number;
+  summary: string | null;
+  dm_opener: string | null;
+  created_at: string;
+  dismissed_at: string | null;
+  dismissed_by: string | null;
+};
+
+export type RadarProfileState = {
+  company_id: string;
+  platform: RadarPlatform;
+  snapshot: unknown;
+  last_scanned_at: string | null;
+};
+
+/** sales.signals (gemeinsam mit der Lead-Engine). */
+export type LeadSignal = {
+  id: string;
+  company_id: string;
+  quelle: string;
+  typ: string;
+  beschreibung: string | null;
+  url: string | null;
+  gewicht: number;
+  signal_datum: string | null;
+  gefunden_am: string;
+  hash: string;
+  created_at: string;
+  /** Signal-Monitor v2: Stufe A (DM schreiben) oder B (Aufhänger). */
+  stufe: "A" | "B" | null;
+  code: string | null;
+  /** Wörtliches Zitat aus dem Post, höchstens 15 Wörter. */
+  beleg_zitat: string | null;
+  hook: string | null;
+  sicher: number | null;
+  person_id: string | null;
+};
+
+export type OutreachAktion = "tag0" | "pitch" | "fu" | "vernetzen";
+
+/** sales.outreach (DM-Entwürfe aus dem Signal-Monitor). */
+export type Outreach = {
+  id: string;
+  company_id: string;
+  person_id: string | null;
+  heat_score: number | null;
+  signal_ids: string[];
+  hook: string | null;
+  subject: string | null;
+  body: string | null;
+  dm_text: string | null;
+  logo_url: string | null;
+  brand_color: string | null;
+  video_url: string | null;
+  video_status: string;
+  status: "entwurf" | "freigegeben" | "versendet" | "verworfen";
+  aktion: OutreachAktion | null;
+  faellig_am: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
 export type ImportLeadResult = {
@@ -552,6 +660,8 @@ export type Person = {
   /** Freitext: Haltung, Alter, was ihm wichtig ist … */
   kontext: string | null;
   created_at: string;
+  /** Verkauft selbst KI/Software/Coaching an Makler (Signal-Monitor). */
+  wettbewerber?: boolean;
 };
 
 export type Touchpoint = {

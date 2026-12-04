@@ -15,7 +15,7 @@ import type { LeadQuelle, LeadRow } from "@/lib/sales/types";
 export { LEADS_PAGE_SIZE };
 
 const LEAD_COLUMNS =
-  "company_id,firma,person_id,entscheider,stadt,crm,\"anfragen/woche\",naechster_touch,status,relationship,tage_seit_touch,letzter_touch_am,letzter_kanal,tel,firma_telefon,email,person_linkedin_url,linkedin_company_url,linkedin_url,inserate_aktiv,mitarbeiterzahl,meta_ads,website,instagram_url,facebook_url,xing_url,youtube_url,tiktok_url,quelle,quell_url,created_at,kontaktversuche,kategorie,letzter_kontakt_kanal,letzter_kontakt_am,vorheriger_kontakt_kanal,opp_stage,icp,notion_id";
+  "company_id,firma,person_id,entscheider,stadt,crm,\"anfragen/woche\",naechster_touch,status,relationship,tage_seit_touch,letzter_touch_am,letzter_kanal,tel,firma_telefon,email,person_linkedin_url,linkedin_company_url,linkedin_url,inserate_aktiv,mitarbeiterzahl,meta_ads,website,instagram_url,facebook_url,xing_url,youtube_url,tiktok_url,quelle,quell_url,created_at,kontaktversuche,kategorie,letzter_kontakt_kanal,letzter_kontakt_am,vorheriger_kontakt_kanal,opp_stage,icp,notion_id,heat_score";
 
 export type LeadFilters = {
   view: LeadViewKey;
@@ -82,6 +82,9 @@ export async function fetchLeads(filters: LeadFilters): Promise<LeadsResult> {
       break;
     case "kontakt":
       query = query.order("letzter_touch_am", { ascending: true, nullsFirst: true });
+      break;
+    case "heat":
+      query = query.order("heat_score", { ascending: false, nullsFirst: false }).order("firma");
       break;
     default:
       query = query
